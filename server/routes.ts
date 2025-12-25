@@ -1,16 +1,40 @@
 import type { Express } from "express";
-import { createServer, type Server } from "http";
+import type { Server } from "http";
 import { storage } from "./storage";
+import { api } from "@shared/routes";
+import { z } from "zod";
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  // Seed if empty
+  const existing = await storage.getScores();
+  if (existing.length === 0) {
+    await storage.createScore({ username: "ParkourMaster", score: 1000 });
+    await storage.createScore({ username: "RunnerPro", score: 850 });
+    await storage.createScore({ username: "SpeedDemon", score: 720 });
+  }
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  app.get(api.scores.list.path, async (req, res) => {
+    const scores = await storage.getScores();
+    res.json(scores);
+  });
+
+  app.post(api.scores.create.path, async (req, res) => {
+    try {
+      const input = api.scores.create.input.parse(req.body);
+      const score = await storage.createScore(input);
+      res.status(201).json(score);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({
+          message: err.errors[0].message,
+        });
+      }
+      throw err;
+    }
+  });
 
   return httpServer;
 }
