@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Play, RotateCcw, Trophy, ArrowUp, ArrowDown } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useIsMobile } from "@/hooks/use-mobile";
 
 // --- Game Constants ---
 const GRAVITY = 0.6;
@@ -19,6 +20,7 @@ interface GameState {
 }
 
 export function GameCanvas() {
+  const isMobile = useIsMobile();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const requestRef = useRef<number>();
   const [gameState, setGameState] = useState<GameState>({
@@ -48,29 +50,55 @@ export function GameCanvas() {
     groundY: 300,
   });
 
+  // Track pressed keys and touch buttons
+  const keysRef = useRef({
+    jump: false,
+    crouch: false,
+  });
+
   // --- Input Handling ---
+  const handleJump = useCallback(() => {
+    if (gameState.isPlaying && !gameState.isGameOver) {
+      if (!playerRef.current.isJumping) {
+        playerRef.current.dy = JUMP_FORCE;
+        playerRef.current.isJumping = true;
+      }
+    }
+  }, [gameState]);
+
+  const handleCrouchStart = useCallback(() => {
+    if (gameState.isPlaying && !gameState.isGameOver) {
+      playerRef.current.isCrouching = true;
+      keysRef.current.crouch = true;
+    }
+  }, [gameState]);
+
+  const handleCrouchEnd = useCallback(() => {
+    playerRef.current.isCrouching = false;
+    keysRef.current.crouch = false;
+  }, []);
+
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (!gameState.isPlaying || gameState.isGameOver) {
         if (e.code === "Space" && !gameState.isPlaying && !gameState.isGameOver) startGame();
         return;
     }
 
-    if (e.code === "Space" || e.code === "ArrowUp") {
-      if (!playerRef.current.isJumping) {
-        playerRef.current.dy = JUMP_FORCE;
-        playerRef.current.isJumping = true;
-      }
+    // Jump: Space, ArrowUp, W
+    if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+      handleJump();
     }
-    if (e.code === "ArrowDown" || e.code === "ControlLeft") {
-      playerRef.current.isCrouching = true;
+    // Crouch: ArrowDown, Ctrl, S
+    if (e.code === "ArrowDown" || e.code === "ControlLeft" || e.code === "KeyS") {
+      handleCrouchStart();
     }
-  }, [gameState]);
+  }, [gameState, handleJump, handleCrouchStart]);
 
   const handleKeyUp = useCallback((e: KeyboardEvent) => {
-    if (e.code === "ArrowDown" || e.code === "ControlLeft") {
-      playerRef.current.isCrouching = false;
+    if (e.code === "ArrowDown" || e.code === "ControlLeft" || e.code === "KeyS") {
+      handleCrouchEnd();
     }
-  }, []);
+  }, [handleCrouchEnd]);
 
   useEffect(() => {
     window.addEventListener("keydown", handleKeyDown);
@@ -277,24 +305,30 @@ export function GameCanvas() {
             <h2 className="text-5xl font-display text-primary neon-text mb-2">PARKOUR UNLIMITED</h2>
             <p className="text-muted-foreground mb-8">Ready to run?</p>
             
-            <div className="flex gap-8 mb-8 text-sm text-gray-400 font-mono">
-                <div className="flex flex-col items-center gap-2">
-                    <div className="flex gap-1">
-                        <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20"><ArrowUp className="w-4 h-4" /></kbd>
-                        <span className="self-center">/</span>
-                        <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20">SPACE</kbd>
-                    </div>
-                    <span>JUMP</span>
-                </div>
-                <div className="flex flex-col items-center gap-2">
-                    <div className="flex gap-1">
-                        <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20"><ArrowDown className="w-4 h-4" /></kbd>
-                        <span className="self-center">/</span>
-                        <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20">CTRL</kbd>
-                    </div>
-                    <span>CROUCH</span>
-                </div>
-            </div>
+            {!isMobile && (
+              <div className="flex gap-8 mb-8 text-sm text-gray-400 font-mono">
+                  <div className="flex flex-col items-center gap-2">
+                      <div className="flex gap-1">
+                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20"><ArrowUp className="w-4 h-4" /></kbd>
+                          <span className="self-center">/</span>
+                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20">W</kbd>
+                          <span className="self-center">/</span>
+                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20">SPACE</kbd>
+                      </div>
+                      <span>JUMP</span>
+                  </div>
+                  <div className="flex flex-col items-center gap-2">
+                      <div className="flex gap-1">
+                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20"><ArrowDown className="w-4 h-4" /></kbd>
+                          <span className="self-center">/</span>
+                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20">S</kbd>
+                          <span className="self-center">/</span>
+                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20">CTRL</kbd>
+                      </div>
+                      <span>CROUCH</span>
+                  </div>
+              </div>
+            )}
 
             <Button 
                 size="lg" 
@@ -362,6 +396,28 @@ export function GameCanvas() {
       {gameState.isPlaying && (
           <div className="absolute top-4 right-4 bg-black/40 backdrop-blur px-4 py-2 rounded border border-white/10">
               <span className="text-2xl font-mono text-white font-bold">{gameState.score}</span>
+          </div>
+      )}
+
+      {/* Mobile Controls */}
+      {isMobile && gameState.isPlaying && (
+          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-4 z-30">
+              <button
+                onTouchStart={handleCrouchStart}
+                onTouchEnd={handleCrouchEnd}
+                onMouseDown={handleCrouchStart}
+                onMouseUp={handleCrouchEnd}
+                onMouseLeave={handleCrouchEnd}
+                className="px-6 py-3 bg-accent text-black font-bold rounded-lg active:bg-accent/80 touch-none"
+              >
+                CROUCH
+              </button>
+              <button
+                onTouchStart={handleJump}
+                className="px-6 py-3 bg-primary text-black font-bold rounded-lg active:bg-primary/80 touch-none"
+              >
+                JUMP
+              </button>
           </div>
       )}
     </div>
