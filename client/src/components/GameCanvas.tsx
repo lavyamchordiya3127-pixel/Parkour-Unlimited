@@ -2,21 +2,58 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useSubmitScore } from "@/hooks/use-scores";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Play, RotateCcw, Trophy, ArrowUp, ArrowDown } from "lucide-react";
+import { Play, RotateCcw, Trophy } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useIsMobile } from "@/hooks/use-mobile";
 
 // --- Game Constants ---
 const GRAVITY = 0.6;
 const JUMP_FORCE = -12;
-const SPEED_INITIAL = 5;
-const SPEED_INCREMENT = 0.001;
-const OBSTACLE_SPAWN_RATE = 100; // Frames
+
+// Difficulty settings
+const DIFFICULTIES = {
+  easy: {
+    name: "EASY",
+    speedInitial: 3,
+    speedIncrement: 0.0005,
+    spawnRate: 150,
+    playerSpeed: 3,
+    color: "#4ade80",
+  },
+  medium: {
+    name: "MEDIUM",
+    speedInitial: 5,
+    speedIncrement: 0.001,
+    spawnRate: 100,
+    playerSpeed: 4,
+    color: "#84ff2e",
+  },
+  hard: {
+    name: "HARD",
+    speedInitial: 7,
+    speedIncrement: 0.0015,
+    spawnRate: 70,
+    playerSpeed: 5,
+    color: "#ff8c42",
+  },
+  expert: {
+    name: "EXPERT",
+    speedInitial: 9,
+    speedIncrement: 0.002,
+    spawnRate: 50,
+    playerSpeed: 6,
+    color: "#ff1744",
+  },
+} as const;
+
+type Difficulty = keyof typeof DIFFICULTIES;
 
 interface GameState {
   isPlaying: boolean;
   isGameOver: boolean;
   score: number;
+  difficulty: Difficulty | null;
+  selectingDifficulty: boolean;
 }
 
 export function GameCanvas() {
@@ -27,36 +64,38 @@ export function GameCanvas() {
     isPlaying: false,
     isGameOver: false,
     score: 0,
+    difficulty: null,
+    selectingDifficulty: false,
   });
   const [username, setUsername] = useState("");
   const submitScore = useSubmitScore();
 
-  // Mutable game logic state (refs for performance in game loop)
+  // Mutable game logic state
   const playerRef = useRef({
     x: 50,
-    y: 0, // Will be set relative to ground
+    y: 0,
     width: 30,
     height: 50,
     dy: 0,
     isJumping: false,
     isCrouching: false,
-    color: "#84ff2e", // Primary neon green
+    color: "#84ff2e",
+    vx: 0, // Horizontal velocity
   });
 
   const gameRef = useRef({
     obstacles: [] as { x: number; y: number; width: number; height: number; type: 'box' | 'bird' }[],
-    speed: SPEED_INITIAL,
+    speed: 5,
     frame: 0,
     groundY: 300,
   });
 
-  // Track pressed keys and touch buttons
   const keysRef = useRef({
-    jump: false,
-    crouch: false,
+    left: false,
+    right: false,
   });
 
-  // Particle system for visual effects
+  // Particles for visual effects
   const particlesRef = useRef<Array<{
     x: number;
     y: number;
@@ -64,6 +103,7 @@ export function GameCanvas() {
     vy: number;
     life: number;
     color: string;
+    size: number;
   }>>([]);
 
   // --- Input Handling ---
@@ -79,34 +119,48 @@ export function GameCanvas() {
   const handleCrouchStart = useCallback(() => {
     if (gameState.isPlaying && !gameState.isGameOver) {
       playerRef.current.isCrouching = true;
-      keysRef.current.crouch = true;
     }
   }, [gameState]);
 
   const handleCrouchEnd = useCallback(() => {
     playerRef.current.isCrouching = false;
-    keysRef.current.crouch = false;
   }, []);
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     if (!gameState.isPlaying || gameState.isGameOver) {
-        if (e.code === "Space" && !gameState.isPlaying && !gameState.isGameOver) startGame();
-        return;
+      if (e.code === "Space" && !gameState.isPlaying && !gameState.isGameOver) {
+        setGameState(prev => ({ ...prev, selectingDifficulty: true }));
+      }
+      return;
     }
 
-    // Jump: Space, ArrowUp, W
-    if (e.code === "Space" || e.code === "ArrowUp" || e.code === "KeyW") {
+    // Jump: W, Space, ArrowUp
+    if (e.code === "KeyW" || e.code === "Space" || e.code === "ArrowUp") {
       handleJump();
     }
-    // Crouch: ArrowDown, Ctrl, S
-    if (e.code === "ArrowDown" || e.code === "ControlLeft" || e.code === "KeyS") {
+    // Crouch: S, ArrowDown, Ctrl
+    if (e.code === "KeyS" || e.code === "ArrowDown" || e.code === "ControlLeft") {
       handleCrouchStart();
+    }
+    // Left: A, ArrowLeft
+    if (e.code === "KeyA" || e.code === "ArrowLeft") {
+      keysRef.current.left = true;
+    }
+    // Right: D, ArrowRight
+    if (e.code === "KeyD" || e.code === "ArrowRight") {
+      keysRef.current.right = true;
     }
   }, [gameState, handleJump, handleCrouchStart]);
 
   const handleKeyUp = useCallback((e: KeyboardEvent) => {
-    if (e.code === "ArrowDown" || e.code === "ControlLeft" || e.code === "KeyS") {
+    if (e.code === "KeyS" || e.code === "ArrowDown" || e.code === "ControlLeft") {
       handleCrouchEnd();
+    }
+    if (e.code === "KeyA" || e.code === "ArrowLeft") {
+      keysRef.current.left = false;
+    }
+    if (e.code === "KeyD" || e.code === "ArrowRight") {
+      keysRef.current.right = false;
     }
   }, [handleCrouchEnd]);
 
@@ -119,7 +173,6 @@ export function GameCanvas() {
     };
   }, [handleKeyDown, handleKeyUp]);
 
-
   // --- Game Loop ---
   const animate = useCallback(() => {
     const canvas = canvasRef.current;
@@ -129,32 +182,80 @@ export function GameCanvas() {
 
     const game = gameRef.current;
     const player = playerRef.current;
+    const diff = gameState.difficulty ? DIFFICULTIES[gameState.difficulty] : DIFFICULTIES.medium;
 
     // Clear Canvas
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // Draw Background (Simple grid effect)
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
-    ctx.beginPath();
-    for (let i = 0; i < canvas.width; i += 50) {
-      ctx.moveTo(i - (game.frame * game.speed) % 50, 0);
-      ctx.lineTo(i - (game.frame * game.speed) % 50, canvas.height);
-    }
-    ctx.stroke();
-
-    // Draw Ground
-    ctx.fillStyle = "#2d3748"; // Dark gray ground
-    ctx.fillRect(0, game.groundY, canvas.width, 2);
+    // Draw animated starfield background
+    ctx.fillStyle = "#0a0e27";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     
+    // Animated stars
+    ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+    for (let i = 0; i < 50; i++) {
+      const x = (i * 73 + game.frame * 0.3) % canvas.width;
+      const y = (i * 97) % (game.groundY - 50);
+      const size = (i % 3) * 0.5 + 0.5;
+      ctx.beginPath();
+      ctx.arc(x, y, size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Draw Parallax Background Layers
+    const bgLayers = [
+      { offset: 0.2, color: "rgba(100, 150, 200, 0.08)", height: 60 },
+      { offset: 0.4, color: "rgba(80, 120, 200, 0.12)", height: 100 },
+    ];
+    
+    bgLayers.forEach(layer => {
+      ctx.fillStyle = layer.color;
+      const scrollOffset = (game.frame * game.speed * layer.offset) % 300;
+      for (let i = -1; i < Math.ceil(canvas.width / 300) + 1; i++) {
+        const x = i * 300 - scrollOffset;
+        ctx.fillRect(x, game.groundY - layer.height, 300, layer.height);
+      }
+    });
+
+    // Draw Ground with multiple layers
+    const groundGradient = ctx.createLinearGradient(0, game.groundY - 20, 0, game.groundY + 40);
+    groundGradient.addColorStop(0, "#1a2a4a");
+    groundGradient.addColorStop(0.5, "#0f1f3a");
+    groundGradient.addColorStop(1, "#050a15");
+    ctx.fillStyle = groundGradient;
+    ctx.fillRect(0, game.groundY - 20, canvas.width, 60);
+    
+    // Ground edge glow
+    const glowGradient = ctx.createLinearGradient(0, game.groundY - 2, 0, game.groundY + 3);
+    glowGradient.addColorStop(0, diff.color);
+    glowGradient.addColorStop(0.5, "rgba(255, 255, 255, 0.3)");
+    glowGradient.addColorStop(1, diff.color);
+    ctx.fillStyle = glowGradient;
+    ctx.fillRect(0, game.groundY - 2, canvas.width, 4);
+
     // Logic Update
     if (gameState.isPlaying && !gameState.isGameOver) {
-      game.speed += SPEED_INCREMENT;
+      game.speed += diff.speedIncrement;
       game.frame++;
       setGameState(prev => ({ ...prev, score: Math.floor(game.frame / 5) }));
 
       // Player Physics
       player.dy += GRAVITY;
       player.y += player.dy;
+
+      // Horizontal Movement
+      if (keysRef.current.left) {
+        player.vx = -diff.playerSpeed;
+      } else if (keysRef.current.right) {
+        player.vx = diff.playerSpeed;
+      } else {
+        player.vx = 0;
+      }
+      player.x += player.vx;
+
+      // Boundary constraints
+      if (player.x < 0) player.x = 0;
+      if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
 
       // Ground Collision
       if (player.y + player.height > game.groundY) {
@@ -163,19 +264,17 @@ export function GameCanvas() {
         player.isJumping = false;
       }
 
-      // Crouching logic (halve height)
+      // Crouching logic
       if (player.isCrouching) {
-         player.height = 25;
-         // Adjust Y if on ground so we don't float
-         if(!player.isJumping) player.y = game.groundY - 25;
+        player.height = 25;
+        if (!player.isJumping) player.y = game.groundY - 25;
       } else {
-         player.height = 50;
-         // If uncrouching into ground, push up
-         if(player.y + 50 > game.groundY) player.y = game.groundY - 50;
+        player.height = 50;
+        if (player.y + 50 > game.groundY) player.y = game.groundY - 50;
       }
 
       // Obstacle Spawning
-      if (game.frame % OBSTACLE_SPAWN_RATE === 0) {
+      if (game.frame % diff.spawnRate === 0) {
         const type = Math.random() > 0.5 ? 'box' : 'bird';
         if (type === 'box') {
           game.obstacles.push({
@@ -186,30 +285,23 @@ export function GameCanvas() {
             type: 'box'
           });
         } else {
-           // Bird (fly high, need to crouch)
-           // Actually, let's make it simpler for "medium" difficulty:
-           // Birds fly LOW so you must jump, or HIGH so you must crouch?
-           // Let's go with classic: Boxes to jump over.
-           // Occasional "low ceiling" to crouch under.
-           
-           if(Math.random() > 0.7) {
-               // Floating platform/barrier you must crouch under
-               game.obstacles.push({
-                   x: canvas.width,
-                   y: game.groundY - 90, // Higher up
-                   width: 50,
-                   height: 40,
-                   type: 'bird' // Actually a floating block
-               });
-           } else {
-               game.obstacles.push({
-                x: canvas.width,
-                y: game.groundY - 40,
-                width: 30,
-                height: 40,
-                type: 'box'
-              });
-           }
+          if (Math.random() > 0.7) {
+            game.obstacles.push({
+              x: canvas.width,
+              y: game.groundY - 90,
+              width: 50,
+              height: 40,
+              type: 'bird'
+            });
+          } else {
+            game.obstacles.push({
+              x: canvas.width,
+              y: game.groundY - 40,
+              width: 30,
+              height: 40,
+              type: 'box'
+            });
+          }
         }
       }
 
@@ -218,18 +310,16 @@ export function GameCanvas() {
         const obs = game.obstacles[i];
         obs.x -= game.speed;
 
-        // Collision Detection (AABB)
+        // Collision Detection
         if (
           player.x < obs.x + obs.width &&
           player.x + player.width > obs.x &&
           player.y < obs.y + obs.height &&
           player.y + player.height > obs.y
         ) {
-          // Collision!
           setGameState(prev => ({ ...prev, isGameOver: true }));
         }
 
-        // Cleanup off-screen
         if (obs.x + obs.width < 0) {
           game.obstacles.splice(i, 1);
         }
@@ -238,67 +328,39 @@ export function GameCanvas() {
 
     // --- Drawing ---
 
-    // Draw Parallax Background
-    const bgLayers = [
-      { offset: 0.3, color: "rgba(100, 100, 150, 0.1)" },
-      { offset: 0.6, color: "rgba(80, 80, 120, 0.15)" }
-    ];
-    
-    bgLayers.forEach(layer => {
-      const scrollOffset = (game.frame * game.speed * layer.offset) % 400;
-      ctx.fillStyle = layer.color;
-      for (let i = -1; i < Math.ceil(canvas.width / 400) + 1; i++) {
-        const x = i * 400 - scrollOffset;
-        ctx.fillRect(x, 0, 400, game.groundY - 20);
-        // Draw vertical accent lines
-        ctx.strokeStyle = layer.color.replace(/[\d.]+\)/, "0.3)");
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x + 50, 0);
-        ctx.lineTo(x + 50, game.groundY - 20);
-        ctx.stroke();
-      }
-    });
-
-    // Draw Ground with gradient
-    const groundGradient = ctx.createLinearGradient(0, game.groundY - 10, 0, game.groundY + 20);
-    groundGradient.addColorStop(0, "#404856");
-    groundGradient.addColorStop(1, "#2a2e38");
-    ctx.fillStyle = groundGradient;
-    ctx.fillRect(0, game.groundY - 10, canvas.width, 30);
-    
-    // Ground edge highlight
-    ctx.strokeStyle = "#84ff2e";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, game.groundY);
-    ctx.lineTo(canvas.width, game.groundY);
-    ctx.stroke();
-
-    // Draw Player Character (stick figure style with better detail)
+    // Draw Player Character with enhanced details
     ctx.save();
     ctx.translate(player.x + player.width / 2, player.y);
     
-    // Head
-    ctx.fillStyle = player.color;
-    ctx.shadowBlur = 20;
-    ctx.shadowColor = player.color;
+    // Head with gradient
+    const headGradient = ctx.createRadialGradient(0, 5, 2, 0, 5, 8);
+    headGradient.addColorStop(0, diff.color);
+    headGradient.addColorStop(1, "rgba(132, 255, 46, 0.6)");
+    ctx.fillStyle = headGradient;
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = diff.color;
     const headRadius = player.isCrouching ? 6 : 8;
     ctx.beginPath();
     ctx.arc(0, headRadius, headRadius, 0, Math.PI * 2);
     ctx.fill();
     
-    // Eyes
+    // Eyes with shine
     ctx.fillStyle = "#000";
     ctx.beginPath();
     ctx.arc(-2.5, headRadius - 1, 2, 0, Math.PI * 2);
     ctx.arc(2.5, headRadius - 1, 2, 0, Math.PI * 2);
     ctx.fill();
     
+    ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
+    ctx.beginPath();
+    ctx.arc(-2, headRadius - 1.5, 0.8, 0, Math.PI * 2);
+    ctx.arc(3, headRadius - 1.5, 0.8, 0, Math.PI * 2);
+    ctx.fill();
+    
     // Body
     const bodyLength = player.isCrouching ? 12 : 24;
-    ctx.strokeStyle = player.color;
-    ctx.lineWidth = 3;
+    ctx.strokeStyle = diff.color;
+    ctx.lineWidth = 4;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
@@ -307,17 +369,16 @@ export function GameCanvas() {
     ctx.stroke();
     
     // Arms
-    const armOffset = player.isJumping ? -5 : 8;
     ctx.beginPath();
-    ctx.moveTo(-6, headRadius * 2 + 6);
-    ctx.lineTo(6, headRadius * 2 + 6);
+    ctx.moveTo(-7, headRadius * 2 + 6);
+    ctx.lineTo(7, headRadius * 2 + 6);
     ctx.stroke();
     
     // Legs
     if (!player.isCrouching) {
+      const legOffset = Math.sin(game.frame * 0.1) * 4;
       ctx.beginPath();
       ctx.moveTo(0, headRadius * 2 + bodyLength);
-      const legOffset = Math.sin(game.frame * 0.1) * 3;
       ctx.lineTo(-4, headRadius * 2 + bodyLength + 10 + legOffset);
       ctx.stroke();
       ctx.beginPath();
@@ -329,44 +390,54 @@ export function GameCanvas() {
     ctx.shadowBlur = 0;
     ctx.restore();
 
-    // Draw Obstacles with better visuals
-    game.obstacles.forEach((obs, idx) => {
+    // Draw Obstacles with enhanced visuals
+    game.obstacles.forEach((obs) => {
       ctx.save();
       
       if (obs.type === 'box') {
-        // Metallic box
+        // Metallic box with 3D effect
         const boxGradient = ctx.createLinearGradient(obs.x, obs.y, obs.x, obs.y + obs.height);
-        boxGradient.addColorStop(0, "#ff6b6b");
+        boxGradient.addColorStop(0, "#ff9999");
         boxGradient.addColorStop(0.5, "#ff4444");
-        boxGradient.addColorStop(1, "#cc0000");
+        boxGradient.addColorStop(1, "#bb0000");
         ctx.fillStyle = boxGradient;
         
-        ctx.shadowBlur = 15;
-        ctx.shadowColor = "rgba(255, 68, 68, 0.6)";
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = "rgba(255, 68, 68, 0.8)";
         
-        // Draw box
         ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
         
         // Highlight
-        ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
-        ctx.fillRect(obs.x + 2, obs.y + 2, obs.width - 4, obs.height / 3);
+        ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+        ctx.fillRect(obs.x + 2, obs.y + 2, obs.width - 4, obs.height / 2.5);
         
         // Border
-        ctx.strokeStyle = "#990000";
+        ctx.strokeStyle = "#660000";
         ctx.lineWidth = 2;
         ctx.strokeRect(obs.x, obs.y, obs.width, obs.height);
+        
+        // Danger stripes
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.3)";
+        ctx.lineWidth = 1;
+        for (let i = -10; i < obs.height + 10; i += 8) {
+          ctx.beginPath();
+          ctx.moveTo(obs.x, obs.y + i);
+          ctx.lineTo(obs.x + obs.width, obs.y + i + 4);
+          ctx.stroke();
+        }
       } else {
-        // Floating barrier
+        // Floating barrier with pulsing effect
+        const pulse = Math.sin(game.frame * 0.05) * 0.1 + 0.95;
         const barrierGradient = ctx.createLinearGradient(obs.x, obs.y, obs.x + obs.width, obs.y);
-        barrierGradient.addColorStop(0, "#ff8c42");
-        barrierGradient.addColorStop(0.5, "#ff6b2e");
-        barrierGradient.addColorStop(1, "#ff8c42");
+        barrierGradient.addColorStop(0, `rgba(255, 140, 66, ${pulse})`);
+        barrierGradient.addColorStop(0.5, `rgba(255, 107, 46, ${pulse})`);
+        barrierGradient.addColorStop(1, `rgba(255, 140, 66, ${pulse})`);
         ctx.fillStyle = barrierGradient;
         
-        ctx.shadowBlur = 20;
-        ctx.shadowColor = "rgba(255, 140, 66, 0.5)";
+        ctx.shadowBlur = 25;
+        ctx.shadowColor = "rgba(255, 140, 66, 0.7)";
         
-        // Draw with rounded corners
+        // Rounded corners
         const radius = 8;
         ctx.beginPath();
         ctx.moveTo(obs.x + radius, obs.y);
@@ -381,15 +452,23 @@ export function GameCanvas() {
         ctx.closePath();
         ctx.fill();
         
-        // Pattern
-        ctx.strokeStyle = "rgba(0, 0, 0, 0.2)";
+        // Pattern details
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.25)";
         ctx.lineWidth = 1;
-        for (let i = 0; i < obs.width; i += 10) {
+        for (let i = 0; i < obs.width; i += 12) {
           ctx.beginPath();
-          ctx.moveTo(obs.x + i, obs.y);
-          ctx.lineTo(obs.x + i, obs.y + obs.height);
+          ctx.moveTo(obs.x + i, obs.y + 2);
+          ctx.lineTo(obs.x + i, obs.y + obs.height - 2);
           ctx.stroke();
         }
+        
+        // Glow effect
+        ctx.strokeStyle = "rgba(255, 200, 100, 0.3)";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(obs.x + radius, obs.y - 3);
+        ctx.lineTo(obs.x + obs.width - radius, obs.y - 3);
+        ctx.stroke();
       }
       
       ctx.shadowBlur = 0;
@@ -402,35 +481,36 @@ export function GameCanvas() {
       const p = particles[i];
       p.x += p.vx;
       p.y += p.vy;
-      p.vy += 0.2; // Gravity
-      p.life -= 0.02;
+      p.vy += 0.15;
+      p.life -= 0.015;
       
       if (p.life <= 0) {
         particles.splice(i, 1);
       } else {
-        ctx.fillStyle = p.color.replace(/[\d.]+\)/, p.life.toString() + ")");
+        ctx.fillStyle = p.color.replace(/[\d.]+\)/, (p.life).toString() + ")");
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 2, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // Create particles on jump
-    if (gameState.isPlaying && !player.isJumping && player.dy === 0 && game.frame % 3 === 0) {
-      for (let i = 0; i < 2; i++) {
+    // Create particles on movement
+    if (gameState.isPlaying && (keysRef.current.left || keysRef.current.right) && game.frame % 2 === 0) {
+      for (let i = 0; i < 3; i++) {
         particles.push({
-          x: player.x + player.width / 2 + (Math.random() - 0.5) * 10,
+          x: player.x + (Math.random() - 0.5) * 20,
           y: player.y + player.height,
-          vx: (Math.random() - 0.5) * 4,
-          vy: Math.random() * 2 - 1,
+          vx: (Math.random() - 0.5) * 3,
+          vy: Math.random() * 1.5 - 0.5,
           life: 1,
-          color: "rgba(132, 255, 46, 0.8)"
+          color: `rgba(${Math.floor(Math.random() * 100 + 155)}, ${Math.floor(Math.random() * 100 + 155)}, 255, 0.8)`,
+          size: 2.5
         });
       }
     }
 
     requestRef.current = requestAnimationFrame(animate);
-  }, [gameState.isPlaying, gameState.isGameOver]);
+  }, [gameState.isPlaying, gameState.isGameOver, gameState.difficulty]);
 
   useEffect(() => {
     requestRef.current = requestAnimationFrame(animate);
@@ -439,32 +519,36 @@ export function GameCanvas() {
     };
   }, [animate]);
 
-  const startGame = () => {
-    // Reset Game
+  const startGame = (difficulty: Difficulty) => {
+    const diff = DIFFICULTIES[difficulty];
     playerRef.current.y = 0;
     playerRef.current.dy = 0;
+    playerRef.current.x = 50;
+    playerRef.current.color = diff.color;
     gameRef.current.obstacles = [];
-    gameRef.current.score = 0;
     gameRef.current.frame = 0;
-    gameRef.current.speed = SPEED_INITIAL;
+    gameRef.current.speed = diff.speedInitial;
     
     setGameState({
       isPlaying: true,
       isGameOver: false,
       score: 0,
+      difficulty,
+      selectingDifficulty: false,
     });
   };
 
   const handleSubmitScore = async () => {
-      if (!username.trim()) return;
-      try {
-          await submitScore.mutateAsync({ username, score: gameState.score });
-          // Reset for new game but keep score visible
-          setGameState(prev => ({ ...prev, isPlaying: false }));
-      } catch (e) {
-          console.error(e);
-      }
+    if (!username.trim()) return;
+    try {
+      await submitScore.mutateAsync({ username, score: gameState.score });
+      setGameState(prev => ({ ...prev, isPlaying: false }));
+    } catch (e) {
+      console.error(e);
+    }
   };
+
+  const diffColor = gameState.difficulty ? DIFFICULTIES[gameState.difficulty].color : "#84ff2e";
 
   return (
     <div className="relative w-full max-w-4xl mx-auto aspect-[16/9] bg-black/50 rounded-xl overflow-hidden border-2 border-primary/20 shadow-2xl backdrop-blur-sm">
@@ -475,9 +559,40 @@ export function GameCanvas() {
         className="w-full h-full block"
       />
 
+      {/* Difficulty Selection Screen */}
+      <AnimatePresence>
+        {gameState.selectingDifficulty && (
+          <motion.div 
+            initial={{ opacity: 0 }} 
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 z-20 p-6"
+          >
+            <h2 className="text-4xl font-display text-primary neon-text mb-8">SELECT DIFFICULTY</h2>
+            
+            <div className="grid grid-cols-2 gap-4 w-full max-w-sm">
+              {(Object.entries(DIFFICULTIES) as [Difficulty, typeof DIFFICULTIES[Difficulty]][]).map(([key, diff]) => (
+                <button
+                  key={key}
+                  onClick={() => startGame(key)}
+                  className="p-4 rounded-lg font-bold text-black transition-all hover:scale-105 active:scale-95"
+                  style={{ backgroundColor: diff.color }}
+                >
+                  {diff.name}
+                </button>
+              ))}
+            </div>
+
+            <p className="text-gray-400 text-sm mt-6 text-center">
+              W/SPACE = Jump | S = Crouch | A/D = Move Left/Right
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Start Screen */}
       <AnimatePresence>
-        {!gameState.isPlaying && !gameState.isGameOver && (
+        {!gameState.isPlaying && !gameState.isGameOver && !gameState.selectingDifficulty && (
           <motion.div 
             initial={{ opacity: 0 }} 
             animate={{ opacity: 1 }}
@@ -487,35 +602,10 @@ export function GameCanvas() {
             <h2 className="text-5xl font-display text-primary neon-text mb-2">PARKOUR UNLIMITED</h2>
             <p className="text-muted-foreground mb-8">Ready to run?</p>
             
-            {!isMobile && (
-              <div className="flex gap-8 mb-8 text-sm text-gray-400 font-mono">
-                  <div className="flex flex-col items-center gap-2">
-                      <div className="flex gap-1">
-                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20"><ArrowUp className="w-4 h-4" /></kbd>
-                          <span className="self-center">/</span>
-                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20">W</kbd>
-                          <span className="self-center">/</span>
-                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20">SPACE</kbd>
-                      </div>
-                      <span>JUMP</span>
-                  </div>
-                  <div className="flex flex-col items-center gap-2">
-                      <div className="flex gap-1">
-                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20"><ArrowDown className="w-4 h-4" /></kbd>
-                          <span className="self-center">/</span>
-                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20">S</kbd>
-                          <span className="self-center">/</span>
-                          <kbd className="px-2 py-1 bg-white/10 rounded border border-white/20">CTRL</kbd>
-                      </div>
-                      <span>CROUCH</span>
-                  </div>
-              </div>
-            )}
-
             <Button 
-                size="lg" 
-                onClick={startGame}
-                className="text-xl px-12 py-6 rounded-none bg-primary text-black hover:bg-primary/90 font-display uppercase tracking-widest clip-path-polygon"
+              size="lg" 
+              onClick={() => setGameState(prev => ({ ...prev, selectingDifficulty: true }))}
+              className="text-xl px-12 py-6 rounded-none bg-primary text-black hover:bg-primary/90 font-display uppercase tracking-widest"
             >
               <Play className="mr-2 w-6 h-6" /> Start Run
             </Button>
@@ -532,41 +622,44 @@ export function GameCanvas() {
             className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 z-20 p-6"
           >
             <h2 className="text-6xl font-display text-destructive neon-text mb-4">GAME OVER</h2>
+            <div className="text-3xl mb-4 font-mono">
+              DIFFICULTY: <span style={{ color: diffColor }}>{gameState.difficulty?.toUpperCase()}</span>
+            </div>
             <div className="text-3xl mb-8 font-mono">
-                SCORE: <span className="text-primary">{gameState.score}</span>
+              SCORE: <span className="text-primary">{gameState.score}</span>
             </div>
 
             {!submitScore.isSuccess ? (
-                <div className="bg-card p-6 rounded-lg border border-border w-full max-w-sm space-y-4">
-                    <h3 className="text-xl font-bold text-center">Save Your Record</h3>
-                    <div className="flex gap-2">
-                        <Input 
-                            placeholder="ENTER NAME" 
-                            className="font-mono uppercase bg-black/20"
-                            value={username}
-                            onChange={(e) => setUsername(e.target.value)}
-                            maxLength={10}
-                        />
-                        <Button 
-                            onClick={handleSubmitScore} 
-                            disabled={submitScore.isPending || !username}
-                            className="bg-accent hover:bg-accent/90"
-                        >
-                            {submitScore.isPending ? "SAVING..." : "SUBMIT"}
-                        </Button>
-                    </div>
+              <div className="bg-card p-6 rounded-lg border border-border w-full max-w-sm space-y-4">
+                <h3 className="text-xl font-bold text-center">Save Your Record</h3>
+                <div className="flex gap-2">
+                  <Input 
+                    placeholder="ENTER NAME" 
+                    className="font-mono uppercase bg-black/20"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    maxLength={10}
+                  />
+                  <Button 
+                    onClick={handleSubmitScore} 
+                    disabled={submitScore.isPending || !username}
+                    className="bg-accent hover:bg-accent/90"
+                  >
+                    {submitScore.isPending ? "..." : "SUBMIT"}
+                  </Button>
                 </div>
+              </div>
             ) : (
-                <div className="text-green-400 text-xl font-bold mb-6 flex items-center gap-2">
-                    <Trophy className="w-6 h-6" /> Score Submitted!
-                </div>
+              <div className="text-green-400 text-xl font-bold mb-6 flex items-center gap-2">
+                <Trophy className="w-6 h-6" /> Score Submitted!
+              </div>
             )}
 
             <Button 
-                variant="outline" 
-                size="lg" 
-                onClick={startGame}
-                className="mt-8 border-primary/50 text-primary hover:bg-primary/10 hover:text-primary font-display"
+              variant="outline" 
+              size="lg" 
+              onClick={() => setGameState(prev => ({ ...prev, selectingDifficulty: true, isGameOver: false }))}
+              className="mt-8 border-primary/50 text-primary hover:bg-primary/10 hover:text-primary font-display"
             >
               <RotateCcw className="mr-2 w-5 h-5" /> TRY AGAIN
             </Button>
@@ -576,31 +669,33 @@ export function GameCanvas() {
 
       {/* HUD */}
       {gameState.isPlaying && (
-          <div className="absolute top-4 right-4 bg-black/40 backdrop-blur px-4 py-2 rounded border border-white/10">
-              <span className="text-2xl font-mono text-white font-bold">{gameState.score}</span>
+        <div className="absolute inset-x-0 top-4 flex justify-between px-4 pointer-events-none">
+          <div className="bg-black/40 backdrop-blur px-4 py-2 rounded border border-white/10">
+            <span className="text-sm font-mono text-white/70">{gameState.difficulty?.toUpperCase()}</span>
           </div>
+          <div className="bg-black/40 backdrop-blur px-4 py-2 rounded border border-white/10">
+            <span className="text-2xl font-mono text-white font-bold">{gameState.score}</span>
+          </div>
+        </div>
       )}
 
       {/* Mobile Controls */}
       {isMobile && gameState.isPlaying && (
-          <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-4 z-30">
-              <button
-                onTouchStart={handleCrouchStart}
-                onTouchEnd={handleCrouchEnd}
-                onMouseDown={handleCrouchStart}
-                onMouseUp={handleCrouchEnd}
-                onMouseLeave={handleCrouchEnd}
-                className="px-6 py-3 bg-accent text-black font-bold rounded-lg active:bg-accent/80 touch-none"
-              >
-                CROUCH
-              </button>
-              <button
-                onTouchStart={handleJump}
-                className="px-6 py-3 bg-primary text-black font-bold rounded-lg active:bg-primary/80 touch-none"
-              >
-                JUMP
-              </button>
-          </div>
+        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-3 z-30">
+          <button
+            onTouchStart={handleCrouchStart}
+            onTouchEnd={handleCrouchEnd}
+            className="px-4 py-2 bg-accent text-black font-bold text-sm rounded-lg active:bg-accent/80"
+          >
+            CROUCH
+          </button>
+          <button
+            onTouchStart={handleJump}
+            className="px-4 py-2 bg-primary text-black font-bold text-sm rounded-lg active:bg-primary/80"
+          >
+            JUMP
+          </button>
+        </div>
       )}
     </div>
   );
