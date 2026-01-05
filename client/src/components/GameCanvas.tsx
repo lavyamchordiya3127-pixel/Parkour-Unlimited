@@ -547,7 +547,7 @@ export function GameCanvas() {
         ctx.fill();
       }
     }
-
+    
     // Create particles on movement
     if (gameState.isPlaying) {
       // Dust trail on ground
@@ -567,21 +567,22 @@ export function GameCanvas() {
 
       // Movement energy trail
       if ((keysRef.current.left || keysRef.current.right) && game.frame % 2 === 0) {
-      for (let i = 0; i < 3; i++) {
-        particles.push({
-          x: player.x + (Math.random() - 0.5) * 20,
-          y: player.y + player.height,
-          vx: (Math.random() - 0.5) * 3,
-          vy: Math.random() * 1.5 - 0.5,
-          life: 1,
-          color: `rgba(${Math.floor(Math.random() * 100 + 155)}, ${Math.floor(Math.random() * 100 + 155)}, 255, 0.8)`,
-          size: 2.5
-        });
+        for (let i = 0; i < 3; i++) {
+          particles.push({
+            x: player.x + (Math.random() - 0.5) * 20,
+            y: player.y + player.height,
+            vx: (Math.random() - 0.5) * 3,
+            vy: Math.random() * 1.5 - 0.5,
+            life: 1,
+            color: `rgba(${Math.floor(Math.random() * 100 + 155)}, ${Math.floor(Math.random() * 100 + 155)}, 255, 0.8)`,
+            size: 2.5
+          });
+        }
       }
     }
 
     requestRef.current = requestAnimationFrame(animate);
-  }, [gameState.isPlaying, gameState.isGameOver, gameState.difficulty]);
+  }, [gameState.isPlaying, gameState.isGameOver, gameState.difficulty, gameState.lastCheckpointScore, playSound]);
 
   useEffect(() => {
     requestRef.current = requestAnimationFrame(animate);
