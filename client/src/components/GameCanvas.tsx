@@ -54,6 +54,7 @@ interface GameState {
   score: number;
   difficulty: Difficulty | null;
   selectingDifficulty: boolean;
+  lastCheckpointScore: number;
 }
 
 export function GameCanvas() {
@@ -66,6 +67,7 @@ export function GameCanvas() {
     score: 0,
     difficulty: null,
     selectingDifficulty: false,
+    lastCheckpointScore: 0,
   });
   const [username, setUsername] = useState("");
   const submitScore = useSubmitScore();
@@ -237,7 +239,26 @@ export function GameCanvas() {
     if (gameState.isPlaying && !gameState.isGameOver) {
       game.speed += diff.speedIncrement;
       game.frame++;
-      setGameState(prev => ({ ...prev, score: Math.floor(game.frame / 5) }));
+      const currentScore = Math.floor(game.frame / 5);
+      
+      // Checkpoint logic: Every 500 points
+      if (currentScore > 0 && currentScore % 500 === 0 && currentScore !== gameState.lastCheckpointScore) {
+        setGameState(prev => ({ ...prev, lastCheckpointScore: currentScore, score: currentScore }));
+        // Visual feedback for checkpoint
+        for (let i = 0; i < 20; i++) {
+          particlesRef.current.push({
+            x: player.x + player.width / 2,
+            y: player.y + player.height / 2,
+            vx: (Math.random() - 0.5) * 10,
+            vy: (Math.random() - 0.5) * 10,
+            life: 1.5,
+            color: "rgba(255, 255, 255, 0.9)",
+            size: 4
+          });
+        }
+      } else {
+        setGameState(prev => ({ ...prev, score: currentScore }));
+      }
 
       // Player Physics
       player.dy += GRAVITY;
@@ -519,22 +540,25 @@ export function GameCanvas() {
     };
   }, [animate]);
 
-  const startGame = (difficulty: Difficulty) => {
+  const startGame = (difficulty: Difficulty, fromCheckpoint = false) => {
     const diff = DIFFICULTIES[difficulty];
+    const startScore = fromCheckpoint ? gameState.lastCheckpointScore : 0;
+    
     playerRef.current.y = 0;
     playerRef.current.dy = 0;
     playerRef.current.x = 50;
     playerRef.current.color = diff.color;
     gameRef.current.obstacles = [];
-    gameRef.current.frame = 0;
-    gameRef.current.speed = diff.speedInitial;
+    gameRef.current.frame = startScore * 5;
+    gameRef.current.speed = diff.speedInitial + (startScore * 5 * diff.speedIncrement);
     
     setGameState({
       isPlaying: true,
       isGameOver: false,
-      score: 0,
+      score: startScore,
       difficulty,
       selectingDifficulty: false,
+      lastCheckpointScore: fromCheckpoint ? gameState.lastCheckpointScore : 0,
     });
   };
 
@@ -655,14 +679,26 @@ export function GameCanvas() {
               </div>
             )}
 
-            <Button 
-              variant="outline" 
-              size="lg" 
-              onClick={() => setGameState(prev => ({ ...prev, selectingDifficulty: true, isGameOver: false }))}
-              className="mt-8 border-primary/50 text-primary hover:bg-primary/10 hover:text-primary font-display"
-            >
-              <RotateCcw className="mr-2 w-5 h-5" /> TRY AGAIN
-            </Button>
+            <div className="flex gap-4 mt-8">
+              <Button 
+                variant="outline" 
+                size="lg" 
+                onClick={() => setGameState(prev => ({ ...prev, selectingDifficulty: true, isGameOver: false, lastCheckpointScore: 0 }))}
+                className="border-primary/50 text-primary hover:bg-primary/10 hover:text-primary font-display"
+              >
+                <RotateCcw className="mr-2 w-5 h-5" /> RESTART NEW
+              </Button>
+
+              {gameState.lastCheckpointScore > 0 && (
+                <Button 
+                  size="lg" 
+                  onClick={() => startGame(gameState.difficulty!, true)}
+                  className="bg-primary text-black hover:bg-primary/90 font-display"
+                >
+                  RESPAWN AT {gameState.lastCheckpointScore}
+                </Button>
+              )}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -670,8 +706,15 @@ export function GameCanvas() {
       {/* HUD */}
       {gameState.isPlaying && (
         <div className="absolute inset-x-0 top-4 flex justify-between px-4 pointer-events-none">
-          <div className="bg-black/40 backdrop-blur px-4 py-2 rounded border border-white/10">
-            <span className="text-sm font-mono text-white/70">{gameState.difficulty?.toUpperCase()}</span>
+          <div className="flex flex-col gap-1">
+            <div className="bg-black/40 backdrop-blur px-4 py-2 rounded border border-white/10">
+              <span className="text-sm font-mono text-white/70">{gameState.difficulty?.toUpperCase()}</span>
+            </div>
+            {gameState.lastCheckpointScore > 0 && (
+              <div className="bg-white/10 backdrop-blur px-4 py-1 rounded border border-white/20">
+                <span className="text-[10px] font-mono text-white/50">CP: {gameState.lastCheckpointScore}</span>
+              </div>
+            )}
           </div>
           <div className="bg-black/40 backdrop-blur px-4 py-2 rounded border border-white/10">
             <span className="text-2xl font-mono text-white font-bold">{gameState.score}</span>
