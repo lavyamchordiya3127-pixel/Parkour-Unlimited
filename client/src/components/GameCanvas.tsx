@@ -108,18 +108,49 @@ export function GameCanvas() {
     size: number;
   }>>([]);
 
+  // Sound management
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  
+  const playSound = (freq: number, type: OscillatorType, duration: number, vol: number) => {
+    try {
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+      }
+      const ctx = audioCtxRef.current;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
+      
+      gain.gain.setValueAtTime(vol, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
+      
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      
+      osc.start();
+      osc.stop(ctx.currentTime + duration);
+    } catch (e) {}
+  };
+
   // --- Input Handling ---
   const handleJump = useCallback(() => {
     if (gameState.isPlaying && !gameState.isGameOver) {
       if (!playerRef.current.isJumping) {
         playerRef.current.dy = JUMP_FORCE;
         playerRef.current.isJumping = true;
+        playSound(400, "square", 0.1, 0.1);
       }
     }
   }, [gameState]);
 
   const handleCrouchStart = useCallback(() => {
     if (gameState.isPlaying && !gameState.isGameOver) {
+      if (!playerRef.current.isCrouching) {
+        playSound(200, "sawtooth", 0.1, 0.1);
+      }
       playerRef.current.isCrouching = true;
     }
   }, [gameState]);
@@ -244,6 +275,7 @@ export function GameCanvas() {
       // Checkpoint logic: Every 500 points
       if (currentScore > 0 && currentScore % 500 === 0 && currentScore !== gameState.lastCheckpointScore) {
         setGameState(prev => ({ ...prev, lastCheckpointScore: currentScore, score: currentScore }));
+        playSound(800, "sine", 0.5, 0.1);
         // Visual feedback for checkpoint
         for (let i = 0; i < 20; i++) {
           particlesRef.current.push({
@@ -309,7 +341,7 @@ export function GameCanvas() {
           if (Math.random() > 0.7) {
             game.obstacles.push({
               x: canvas.width,
-              y: game.groundY - 90,
+              y: game.groundY - 75, // Lowered from 90 to fix "no touch" bug
               width: 50,
               height: 40,
               type: 'bird'
@@ -339,6 +371,7 @@ export function GameCanvas() {
           player.y + player.height > obs.y
         ) {
           setGameState(prev => ({ ...prev, isGameOver: true }));
+          playSound(100, "sawtooth", 0.3, 0.2);
         }
 
         if (obs.x + obs.width < 0) {
@@ -516,7 +549,24 @@ export function GameCanvas() {
     }
 
     // Create particles on movement
-    if (gameState.isPlaying && (keysRef.current.left || keysRef.current.right) && game.frame % 2 === 0) {
+    if (gameState.isPlaying) {
+      // Dust trail on ground
+      if (!player.isJumping && game.frame % 3 === 0) {
+        for (let i = 0; i < 2; i++) {
+          particles.push({
+            x: player.x,
+            y: player.y + player.height,
+            vx: -game.speed * 0.5 + (Math.random() - 0.5) * 2,
+            vy: -Math.random() * 2,
+            life: 0.8,
+            color: "rgba(255, 255, 255, 0.3)",
+            size: 2 + Math.random() * 3
+          });
+        }
+      }
+
+      // Movement energy trail
+      if ((keysRef.current.left || keysRef.current.right) && game.frame % 2 === 0) {
       for (let i = 0; i < 3; i++) {
         particles.push({
           x: player.x + (Math.random() - 0.5) * 20,
