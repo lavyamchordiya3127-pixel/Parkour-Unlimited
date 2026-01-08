@@ -614,9 +614,9 @@ export function GameCanvas() {
   };
 
   const handleSubmitScore = async () => {
-    if (!username.trim()) return;
+    const finalUsername = username.trim() || "Anonymous";
     try {
-      await submitScore.mutateAsync({ username, score: gameState.score });
+      await submitScore.mutateAsync({ username: finalUsername, score: gameState.score });
       setGameState(prev => ({ ...prev, isPlaying: false }));
     } catch (e) {
       console.error(e);
