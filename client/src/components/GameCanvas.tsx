@@ -701,13 +701,31 @@ export function GameCanvas() {
     const diff = DIFFICULTIES[difficulty];
     const startScore = fromCheckpoint ? gameState.lastCheckpointScore : 0;
     
-    playerRef.current.y = 0;
-    playerRef.current.dy = 0;
-    playerRef.current.x = 50;
-    playerRef.current.color = diff.color;
-    gameRef.current.obstacles = [];
-    gameRef.current.frame = startScore * 5;
-    gameRef.current.speed = diff.speedInitial + (startScore * 5 * diff.speedIncrement);
+    // Clear and reset all references
+    playerRef.current = {
+      ...playerRef.current,
+      y: 0,
+      dy: 0,
+      x: 50,
+      vx: 0,
+      isJumping: false,
+      isCrouching: false,
+      color: diff.color
+    };
+    
+    gameRef.current = {
+      ...gameRef.current,
+      obstacles: [],
+      frame: startScore * 5,
+      speed: diff.speedInitial + (startScore * 5 * diff.speedIncrement)
+    };
+
+    keysRef.current = {
+      left: false,
+      right: false
+    };
+
+    particlesRef.current = [];
     
     setGameState({
       isPlaying: true,
