@@ -878,6 +878,39 @@ export function GameCanvas() {
         )}
       </AnimatePresence>
 
+      {/* Mobile Interaction Layer */}
+      {gameState.isPlaying && (
+        <div 
+          className="absolute inset-0 z-10"
+          onTouchStart={(e) => {
+            const touch = e.touches[0];
+            const canvasRect = canvasRef.current?.getBoundingClientRect();
+            if (!canvasRect) return;
+            
+            const relativeX = touch.clientX - canvasRect.left;
+            const relativeY = touch.clientY - canvasRect.top;
+            
+            // Left half = Crouch, Right half = Jump
+            if (relativeX < canvasRect.width / 2) {
+              handleCrouchStart();
+            } else {
+              handleJump();
+            }
+          }}
+          onTouchEnd={(e) => {
+            // Check if any remaining touches are on the left side
+            const hasLeftTouch = Array.from(e.touches).some(t => {
+              const rect = canvasRef.current?.getBoundingClientRect();
+              return rect && (t.clientX - rect.left < rect.width / 2);
+            });
+            
+            if (!hasLeftTouch) {
+              handleCrouchEnd();
+            }
+          }}
+        />
+      )}
+
       {/* HUD */}
       {gameState.isPlaying && (
         <div className="absolute inset-x-0 top-4 flex justify-between px-4 pointer-events-none">
@@ -897,24 +930,7 @@ export function GameCanvas() {
         </div>
       )}
 
-      {/* Mobile Controls */}
-      {isMobile && gameState.isPlaying && (
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-3 z-30">
-          <button
-            onTouchStart={handleCrouchStart}
-            onTouchEnd={handleCrouchEnd}
-            className="px-4 py-2 bg-accent text-black font-bold text-sm rounded-lg active:bg-accent/80"
-          >
-            CROUCH
-          </button>
-          <button
-            onTouchStart={handleJump}
-            className="px-4 py-2 bg-primary text-black font-bold text-sm rounded-lg active:bg-primary/80"
-          >
-            JUMP
-          </button>
-        </div>
-      )}
+      {/* Mobile Controls removed in favor of full-screen gestures */}
     </div>
   );
 }
