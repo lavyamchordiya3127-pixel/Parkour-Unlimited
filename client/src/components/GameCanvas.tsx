@@ -340,6 +340,9 @@ export function GameCanvas() {
       game.frame++;
       const currentScore = Math.floor(game.frame / 5);
       
+      // Hitbox padding for more forgiving gameplay
+      const hitPadding = 4;
+
       // Checkpoint logic: Every 500 points
       if (currentScore > 0 && currentScore % 500 === 0 && currentScore !== gameState.lastCheckpointScore) {
         setGameState(prev => ({ ...prev, lastCheckpointScore: currentScore, score: currentScore }));
@@ -433,10 +436,10 @@ export function GameCanvas() {
 
         // Collision Detection
         if (
-          player.x < obs.x + obs.width &&
-          player.x + player.width > obs.x &&
-          player.y < obs.y + obs.height &&
-          player.y + player.height > obs.y
+          player.x + hitPadding < obs.x + obs.width - hitPadding &&
+          player.x + player.width - hitPadding > obs.x + hitPadding &&
+          player.y + hitPadding < obs.y + obs.height - hitPadding &&
+          player.y + player.height - hitPadding > obs.y + hitPadding
         ) {
           setGameState(prev => ({ ...prev, isGameOver: true }));
           // Dramatic game over impact sound
