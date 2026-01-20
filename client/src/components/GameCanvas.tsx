@@ -86,7 +86,30 @@ export function GameCanvas() {
     lastCheckpointScore: 0,
   });
   const [username, setUsername] = useState("");
+  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
   const submitScore = useSubmitScore();
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener("beforeinstallprompt", handler);
+    return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+  const handleDownload = async () => {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      const { outcome } = await deferredPrompt.userChoice;
+      if (outcome === 'accepted') {
+        setDeferredPrompt(null);
+      }
+    } else {
+      // Fallback or instructions
+      alert("To install this game:\n\nAndroid: Tap 'Add to Home Screen' in Chrome menu.\niOS: Tap 'Share' and then 'Add to Home Screen' in Safari.\nPC: Look for the install icon in the address bar.");
+    }
+  };
 
   // Mutable game logic state
   const playerRef = useRef({
@@ -807,6 +830,15 @@ export function GameCanvas() {
               className="text-xl px-12 py-6 rounded-none bg-primary text-black hover:bg-primary/90 font-display uppercase tracking-widest"
             >
               <Play className="mr-2 w-6 h-6" /> Start Run
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleDownload}
+              className="mt-4 border-primary/30 text-primary/70 hover:text-primary hover:border-primary font-display uppercase tracking-tighter"
+            >
+              {deferredPrompt ? "Download Game" : "How to Install"}
             </Button>
           </motion.div>
         )}
