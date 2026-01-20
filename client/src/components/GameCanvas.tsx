@@ -129,10 +129,21 @@ export function GameCanvas() {
   
   const playSound = (freq: number, type: OscillatorType, duration: number, vol: number, decay = true) => {
     try {
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'suspended') {
+        const AudioContextClass = (window.AudioContext || (window as any).webkitAudioContext);
+        if (AudioContextClass) {
+          audioCtxRef.current = new AudioContextClass();
+        }
       }
+      
       const ctx = audioCtxRef.current;
+      if (!ctx) return;
+      
+      // Resume context if needed (browser policy)
+      if (ctx.state === 'suspended') {
+        ctx.resume();
+      }
+
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       
@@ -389,30 +400,27 @@ export function GameCanvas() {
       // Obstacle Spawning
       if (game.frame % diff.spawnRate === 0) {
         const type = Math.random() > 0.5 ? 'box' : 'bird';
-        if (type === 'box') {
-          game.obstacles.push({
-            x: canvas.width,
-            y: game.groundY - 40,
-            width: 30,
-            height: 40,
-            type: 'box'
-          });
-        } else {
-          if (Math.random() > 0.7) {
-            game.obstacles.push({
-              x: canvas.width,
-              y: game.groundY - 75, // Lowered from 90 to fix "no touch" bug
-              width: 50,
-              height: 40,
-              type: 'bird'
-            });
-          } else {
+        const lastObs = game.obstacles[game.obstacles.length - 1];
+        
+        // Ensure at least 200px gap between obstacles
+        if (!lastObs || (canvas.width - lastObs.x) > 200) {
+          if (type === 'box') {
             game.obstacles.push({
               x: canvas.width,
               y: game.groundY - 40,
               width: 30,
               height: 40,
               type: 'box'
+            });
+          } else {
+            // Birds: vary height slightly but stay duckable
+            const birdY = Math.random() > 0.5 ? game.groundY - 75 : game.groundY - 65;
+            game.obstacles.push({
+              x: canvas.width,
+              y: birdY,
+              width: 50,
+              height: 40,
+              type: 'bird'
             });
           }
         }
