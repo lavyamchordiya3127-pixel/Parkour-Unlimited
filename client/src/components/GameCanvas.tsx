@@ -235,20 +235,57 @@ export function GameCanvas() {
       ctx.fill();
     }
 
-    // Draw Parallax Background Layers
+    // Draw Urban Parallax Background
     const bgLayers = [
-      { offset: 0.2, color: "rgba(100, 150, 200, 0.08)", height: 60 },
-      { offset: 0.4, color: "rgba(80, 120, 200, 0.12)", height: 100 },
+      { speed: 0.1, color: "rgba(15, 20, 40, 0.4)", height: 180, detail: "buildings" },
+      { speed: 0.3, color: "rgba(25, 30, 60, 0.6)", height: 120, detail: "rooftops" },
+      { speed: 0.6, color: "rgba(35, 45, 80, 0.8)", height: 80, detail: "industrial" },
     ];
     
     bgLayers.forEach(layer => {
       ctx.fillStyle = layer.color;
-      const scrollOffset = (game.frame * game.speed * layer.offset) % 300;
-      for (let i = -1; i < Math.ceil(canvas.width / 300) + 1; i++) {
-        const x = i * 300 - scrollOffset;
-        ctx.fillRect(x, game.groundY - layer.height, 300, layer.height);
+      const scrollOffset = (game.frame * game.speed * layer.speed) % 400;
+      
+      for (let i = -1; i < Math.ceil(canvas.width / 400) + 1; i++) {
+        const x = i * 400 - scrollOffset;
+        if (layer.detail === "buildings") {
+          // Tall skyscraper silhouettes
+          ctx.fillRect(x, game.groundY - layer.height, 60, layer.height);
+          ctx.fillRect(x + 100, game.groundY - layer.height - 40, 80, layer.height + 40);
+          ctx.fillRect(x + 220, game.groundY - layer.height + 20, 50, layer.height - 20);
+          // Windows
+          ctx.fillStyle = "rgba(255, 255, 150, 0.1)";
+          for(let w = 0; w < 3; w++) {
+            ctx.fillRect(x + 10 + w*15, game.groundY - layer.height + 20, 5, 5);
+          }
+          ctx.fillStyle = layer.color;
+        } else if (layer.detail === "rooftops") {
+          // Mid-range rooftops with vents
+          ctx.fillRect(x, game.groundY - layer.height, 150, layer.height);
+          ctx.fillRect(x + 50, game.groundY - layer.height - 10, 30, 10); // Vent
+          ctx.fillRect(x + 200, game.groundY - layer.height, 120, layer.height);
+          ctx.fillRect(x + 260, game.groundY - layer.height - 15, 20, 15); // AC unit
+        } else {
+          // Near industrial elements
+          ctx.fillRect(x, game.groundY - layer.height, 80, layer.height);
+          ctx.fillRect(x + 150, game.groundY - layer.height, 100, layer.height);
+          // Pipes
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = layer.color;
+          ctx.beginPath();
+          ctx.moveTo(x + 80, game.groundY - 30);
+          ctx.lineTo(x + 150, game.groundY - 30);
+          ctx.stroke();
+        }
       }
     });
+
+    // Atmospheric Fog
+    const fogGradient = ctx.createLinearGradient(0, 0, 0, game.groundY);
+    fogGradient.addColorStop(0, "rgba(10, 14, 39, 0)");
+    fogGradient.addColorStop(1, "rgba(132, 255, 46, 0.05)");
+    ctx.fillStyle = fogGradient;
+    ctx.fillRect(0, 0, canvas.width, game.groundY);
 
     // Draw Ground with multiple layers
     const groundGradient = ctx.createLinearGradient(0, game.groundY - 20, 0, game.groundY + 40);
@@ -382,62 +419,95 @@ export function GameCanvas() {
 
     // --- Drawing ---
 
-    // Draw Player Character with enhanced details
+    // Draw Player Character with volumetric details
     ctx.save();
+    
+    // Add motion blur trail
+    if (gameState.isPlaying && !gameState.isGameOver) {
+      const trailOpacity = Math.min(game.speed / 20, 0.3);
+      ctx.fillStyle = `rgba(132, 255, 46, ${trailOpacity})`;
+      for (let i = 1; i <= 3; i++) {
+        ctx.fillRect(player.x - i * 5, player.y, player.width, player.height);
+      }
+    }
+
     ctx.translate(player.x + player.width / 2, player.y);
     
-    // Head with gradient
-    const headGradient = ctx.createRadialGradient(0, 5, 2, 0, 5, 8);
-    headGradient.addColorStop(0, diff.color);
-    headGradient.addColorStop(1, "rgba(132, 255, 46, 0.6)");
-    ctx.fillStyle = headGradient;
-    ctx.shadowBlur = 25;
+    // Body with gradient and depth
+    const bodyWidth = player.isCrouching ? 20 : 16;
+    const bodyHeight = player.isCrouching ? 15 : 30;
+    const bodyGradient = ctx.createLinearGradient(-bodyWidth/2, 0, bodyWidth/2, 0);
+    bodyGradient.addColorStop(0, diff.color);
+    bodyGradient.addColorStop(1, "#22c55e");
+    
+    ctx.fillStyle = bodyGradient;
+    ctx.shadowBlur = 15;
     ctx.shadowColor = diff.color;
-    const headRadius = player.isCrouching ? 6 : 8;
+    
+    // Torso
     ctx.beginPath();
-    ctx.arc(0, headRadius, headRadius, 0, Math.PI * 2);
+    ctx.roundRect(-bodyWidth/2, 12, bodyWidth, bodyHeight, 4);
     ctx.fill();
     
-    // Eyes with shine
+    // Head with realistic shading
+    const headRadius = player.isCrouching ? 7 : 9;
+    const headGradient = ctx.createRadialGradient(-2, 4, 1, 0, 5, headRadius);
+    headGradient.addColorStop(0, "#fff");
+    headGradient.addColorStop(0.2, diff.color);
+    headGradient.addColorStop(1, "#166534");
+    
+    ctx.fillStyle = headGradient;
+    ctx.beginPath();
+    ctx.arc(0, 5, headRadius, 0, Math.PI * 2);
+    ctx.fill();
+    
+    // Visor/Eyes (Cyberpunk look)
     ctx.fillStyle = "#000";
-    ctx.beginPath();
-    ctx.arc(-2.5, headRadius - 1, 2, 0, Math.PI * 2);
-    ctx.arc(2.5, headRadius - 1, 2, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(-5, 3, 10, 3);
+    ctx.fillStyle = "rgba(132, 255, 46, 0.8)";
+    ctx.fillRect(-4, 4, 8, 1);
     
-    ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
-    ctx.beginPath();
-    ctx.arc(-2, headRadius - 1.5, 0.8, 0, Math.PI * 2);
-    ctx.arc(3, headRadius - 1.5, 0.8, 0, Math.PI * 2);
-    ctx.fill();
-    
-    // Body
-    const bodyLength = player.isCrouching ? 12 : 24;
+    // Limbs with joints
     ctx.strokeStyle = diff.color;
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 5;
     ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(0, headRadius * 2);
-    ctx.lineTo(0, headRadius * 2 + bodyLength);
-    ctx.stroke();
     
-    // Arms
-    ctx.beginPath();
-    ctx.moveTo(-7, headRadius * 2 + 6);
-    ctx.lineTo(7, headRadius * 2 + 6);
-    ctx.stroke();
+    // Dynamic Running Animation
+    const runCycle = game.frame * 0.15;
+    const limbSwing = Math.sin(runCycle) * 12;
     
-    // Legs
     if (!player.isCrouching) {
-      const legOffset = Math.sin(game.frame * 0.1) * 4;
+      // Arms
       ctx.beginPath();
-      ctx.moveTo(0, headRadius * 2 + bodyLength);
-      ctx.lineTo(-4, headRadius * 2 + bodyLength + 10 + legOffset);
+      ctx.moveTo(-4, 15);
+      ctx.lineTo(-8 - limbSwing, 25 + limbSwing * 0.5); // Back arm
+      ctx.stroke();
+      
+      ctx.beginPath();
+      ctx.moveTo(4, 15);
+      ctx.lineTo(8 + limbSwing, 25 - limbSwing * 0.5); // Front arm
+      ctx.stroke();
+      
+      // Legs
+      ctx.beginPath();
+      ctx.moveTo(-3, 12 + bodyHeight);
+      ctx.lineTo(-6 - limbSwing, 12 + bodyHeight + 12 + limbSwing);
+      ctx.stroke();
+      
+      ctx.beginPath();
+      ctx.moveTo(3, 12 + bodyHeight);
+      ctx.lineTo(6 + limbSwing, 12 + bodyHeight + 12 - limbSwing);
+      ctx.stroke();
+    } else {
+      // Crouching limbs
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-6, 20);
+      ctx.lineTo(-12, 25);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(0, headRadius * 2 + bodyLength);
-      ctx.lineTo(4, headRadius * 2 + bodyLength + 10 - legOffset);
+      ctx.moveTo(6, 20);
+      ctx.lineTo(12, 25);
       ctx.stroke();
     }
     
