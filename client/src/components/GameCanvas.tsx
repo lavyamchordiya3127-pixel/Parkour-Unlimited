@@ -44,6 +44,22 @@ const DIFFICULTIES = {
     playerSpeed: 6,
     color: "#ff1744",
   },
+  nightmare: {
+    name: "NIGHTMARE",
+    speedInitial: 11,
+    speedIncrement: 0.003,
+    spawnRate: 40,
+    playerSpeed: 7,
+    color: "#9333ea",
+  },
+  god: {
+    name: "GOD MODE",
+    speedInitial: 14,
+    speedIncrement: 0.005,
+    spawnRate: 30,
+    playerSpeed: 8,
+    color: "#facc15",
+  },
 } as const;
 
 type Difficulty = keyof typeof DIFFICULTIES;
@@ -111,7 +127,7 @@ export function GameCanvas() {
   // Sound management
   const audioCtxRef = useRef<AudioContext | null>(null);
   
-  const playSound = (freq: number, type: OscillatorType, duration: number, vol: number) => {
+  const playSound = (freq: number, type: OscillatorType, duration: number, vol: number, decay = true) => {
     try {
       if (!audioCtxRef.current) {
         audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -122,7 +138,9 @@ export function GameCanvas() {
       
       osc.type = type;
       osc.frequency.setValueAtTime(freq, ctx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
+      if (decay) {
+        osc.frequency.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
+      }
       
       gain.gain.setValueAtTime(vol, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + duration);
@@ -141,7 +159,8 @@ export function GameCanvas() {
       if (!playerRef.current.isJumping) {
         playerRef.current.dy = JUMP_FORCE;
         playerRef.current.isJumping = true;
-        playSound(400, "square", 0.1, 0.1);
+        // High pitched "boing"
+        playSound(600, "sine", 0.15, 0.1);
       }
     }
   }, [gameState]);
@@ -149,7 +168,8 @@ export function GameCanvas() {
   const handleCrouchStart = useCallback(() => {
     if (gameState.isPlaying && !gameState.isGameOver) {
       if (!playerRef.current.isCrouching) {
-        playSound(200, "sawtooth", 0.1, 0.1);
+        // Quick slide sound
+        playSound(150, "triangle", 0.1, 0.08);
       }
       playerRef.current.isCrouching = true;
     }
@@ -312,7 +332,10 @@ export function GameCanvas() {
       // Checkpoint logic: Every 500 points
       if (currentScore > 0 && currentScore % 500 === 0 && currentScore !== gameState.lastCheckpointScore) {
         setGameState(prev => ({ ...prev, lastCheckpointScore: currentScore, score: currentScore }));
-        playSound(800, "sine", 0.5, 0.1);
+        // Triumphant checkpoint chime
+        playSound(523.25, "sine", 0.1, 0.1, false); // C5
+        setTimeout(() => playSound(659.25, "sine", 0.1, 0.1, false), 100); // E5
+        setTimeout(() => playSound(783.99, "sine", 0.3, 0.1, false), 200); // G5
         // Visual feedback for checkpoint
         for (let i = 0; i < 20; i++) {
           particlesRef.current.push({
@@ -408,7 +431,9 @@ export function GameCanvas() {
           player.y + player.height > obs.y
         ) {
           setGameState(prev => ({ ...prev, isGameOver: true }));
-          playSound(100, "sawtooth", 0.3, 0.2);
+          // Dramatic game over impact sound
+          playSound(80, "sawtooth", 0.4, 0.3);
+          setTimeout(() => playSound(40, "sine", 0.6, 0.2), 100);
         }
 
         if (obs.x + obs.width < 0) {
